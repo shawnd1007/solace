@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  Archive, ArrowDownToLine, ArrowRight, BookOpen, Check, ChevronRight, CloudOff, Ellipsis, FileText,
-  FolderPlus, FolderOpen, Hash, History, Leaf, Link, ListChecks, LoaderCircle, Menu as MenuIcon, Pencil,
-  RotateCcw, Star, X,
+  Archive, ArrowDownToLine, ArrowRight, BookOpen, Check, ChevronLeft, ChevronRight, CloudOff, Ellipsis, FileText,
+  FolderPlus, FolderOpen, Hash, History, Leaf, Link, ListChecks, LoaderCircle, Maximize2, Menu as MenuIcon, Minimize2,
+  Pencil, RotateCcw, Star, X,
 } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
 import '@fontsource/instrument-serif';
@@ -26,7 +26,21 @@ import './styles.css';
 const EMPTY = { folders: [], notes: [] };
 const EMPTY_DOC = { type: 'doc', content: [{ type: 'paragraph' }] };
 const APP_ROUTE = { kind: 'view', id: 'all' };
+const NOTE_LIST_VIEWS = new Set(['all', 'recent', 'favorites']);
 const byName = (a, b) => a.name.localeCompare(b.name);
+
+function isNoteList(route) {
+  return route?.kind === 'folder' || (route?.kind === 'view' && NOTE_LIST_VIEWS.has(route.id));
+}
+
+function listNotes(route, folder, notes, activeNotes, archivedFolder = false) {
+  const matching = folder ? notes.filter((note) => note.folderId === folder.id && (archivedFolder || !note.archivedAt))
+    : route.id === 'trash' ? notes.filter((note) => note.archivedAt)
+    : route.id === 'favorites' ? activeNotes.filter((note) => note.starred)
+    : activeNotes;
+  const sorted = [...matching].sort(newestFirst);
+  return route.id === 'recent' && !folder ? sorted.slice(0, 25) : sorted;
+}
 
 function formatDate(value) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'long' }).format(new Date(value));
@@ -100,6 +114,14 @@ function ArchiveBanner({ item, restore }) {
   </div>;
 }
 
+function SaveIndicator({ status, className = '' }) {
+  const text = { pending: 'Saving…', saving: 'Saving…', failed: 'Unsaved', conflict: 'Conflict' }[status] || 'Saved';
+  const problem = status === 'failed' || status === 'conflict';
+  return <span className={'save-indicator ' + className + (problem ? ' save-error' : '')} role="status">
+    {text === 'Saved' && <Check size={14} strokeWidth={1.7} aria-hidden="true" />}{text}
+  </span>;
+}
+
 function NotePage({ note, allNotes, folders, noteState, edit, flush, resolve, navigate, restore }) {
   const archived = trashed(note, folders);
   const isWelcome = note.title === 'Welcome to Solace';
@@ -118,12 +140,16 @@ function NotePage({ note, allNotes, folders, noteState, edit, flush, resolve, na
       <span className="cover-emblem"><Leaf size={39} strokeWidth={1.15} /></span>
     </div>}
     <header className="note-heading">
-      {!isWelcome && <div className="note-emblem" aria-hidden="true">{note.icon || <FileText size={26} strokeWidth={1.4} />}</div>}
-      <h1 className="note-title-wrap"><span className="note-title-measure" aria-hidden="true">{note.title || 'Untitled'}</span>
+      {!isWelcome && note.icon && <div className="note-emblem" aria-hidden="true">{note.icon}</div>}
+      <h1 className="note-title-wrap" aria-label={note.title || 'Untitled'}><span className="note-title-measure" aria-hidden="true">{note.title || 'Untitled'}</span>
         <textarea key={note.id} className="note-title" value={note.title} aria-label="Note title" placeholder="Untitled"
         rows={1} readOnly={archived} maxLength={240} onChange={(event) => edit({ title: event.target.value.replace(/[\r\n]/g, '') })}
         onBlur={() => { void flush(); }} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.target.blur(); } }} /></h1>
-      <div className="note-meta"><span>Edited {formatDate(note.updatedAt)}</span><span className="meta-dot" /><span>{folderLabel(folders, note.folderId)}</span></div>
+      <div className="note-meta">
+        <time dateTime={note.updatedAt}>Edited {formatDate(note.updatedAt)}</time><span className="meta-dot" aria-hidden="true" />
+        <span>{folderLabel(folders, note.folderId)}</span>
+        {!archived && <SaveIndicator status={noteState?.status} className="note-mobile-save" />}
+      </div>
     </header>
     {noteState?.status === 'conflict' && <div className="conflict-bar" role="alert">
       <span>This note was updated on another device. Choose which version to keep.</span>
@@ -163,6 +189,27 @@ function folderLabel(folders, id) {
 
 function countLabel(count, singular) {
   return count + ' ' + singular + (count === 1 ? '' : 's');
+}
+
+function NoteBrowser({ route, folder, folders, notes, selectedId, navigate }) {
+  const list = useRef(null);
+  const title = folder?.name || views.find((view) => view.id === route.id)?.label;
+
+  useLayoutEffect(() => {
+    list.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
+  }, [selectedId, route.kind, route.id]);
+
+  return <aside className="note-browser" aria-label="Note library">
+    <header className="note-browser-heading">
+      <h2>{title}</h2>
+      <p>{countLabel(notes.length, 'note')}</p>
+    </header>
+    <div className="note-browser-list" ref={list}>
+      {notes.map((item) => <NoteRow key={item.id} note={item} folders={folders} compact showFolder={false}
+        selected={item.id === selectedId} onClick={() => navigate('note', item.id)} />)}
+      {!notes.length && <p className="note-browser-empty">No notes in this view.</p>}
+    </div>
+  </aside>;
 }
 
 function TagsPage({ activeNotes, folders, navigate, tag }) {
@@ -213,12 +260,8 @@ function CollectionPage({ route, folder, workspace, activeNotes, navigate, openD
   const archivedFolder = Boolean(folder && trashed(folder, folders));
   const view = views.find((item) => item.id === route.id) || views[0];
   const Icon = folder ? folderIcon(folder) : view.icon;
-  let visibleNotes = activeNotes;
-  if (isTrash) visibleNotes = notes.filter((note) => note.archivedAt);
-  if (folder) visibleNotes = notes.filter((note) => note.folderId === folder.id && (archivedFolder || !note.archivedAt));
-  if (route.id === 'favorites') visibleNotes = activeNotes.filter((note) => note.starred);
-  if (route.id === 'recent') visibleNotes = [...activeNotes].sort(newestFirst).slice(0, 25);
-  const sortedNotes = [...visibleNotes].sort(newestFirst);
+  const library = isNoteList(route);
+  const sortedNotes = listNotes(route, folder, notes, activeNotes, archivedFolder);
   const tasks = isTasks ? getWorkspaceTasks(activeNotes) : [];
   const visibleFolders = isTrash ? folders.filter((item) => item.archivedAt) : folder
     ? folders.filter((item) => item.parentId === folder.id && (archivedFolder || !item.archivedAt)) : [];
@@ -228,10 +271,10 @@ function CollectionPage({ route, folder, workspace, activeNotes, navigate, openD
     return [noteCount && countLabel(noteCount, 'note'), folderCount && countLabel(folderCount, 'folder')].filter(Boolean).join(' · ') || 'Empty';
   };
 
-  return <section className="canvas collection-canvas">
+  return <section className={'canvas collection-canvas' + (library ? ' library-canvas' : '')}>
     {archivedFolder && <ArchiveBanner item={folder} restore={restore} />}
     <header className="collection-heading">
-      <div className="note-emblem"><Icon size={26} strokeWidth={1.45} /></div>
+      {!library && <div className="note-emblem"><Icon size={26} strokeWidth={1.45} /></div>}
       <h1>{folder?.name || view.label}</h1>
       <p>{isTasks ? countLabel(tasks.filter((task) => !task.checked).length, 'open task') : [
         countLabel(sortedNotes.length, 'note'), visibleFolders.length > 0 && countLabel(visibleFolders.length, 'folder'),
@@ -256,7 +299,7 @@ function CollectionPage({ route, folder, workspace, activeNotes, navigate, openD
       </section>}
       {!!sortedNotes.length && <section className="collection-section">
         {!!visibleFolders.length && <h2>Notes</h2>}
-        <div className="item-list">{sortedNotes.map((item) => <NoteRow key={item.id} note={item} folders={folders}
+        <div className={'item-list' + (library ? ' library-list' : '')}>{sortedNotes.map((item) => <NoteRow key={item.id} note={item} folders={folders}
           showFolder={!folder} onClick={() => navigate('note', item.id)} />)}</div>
       </section>}
       {!visibleFolders.length && !sortedNotes.length && <EmptyView icon={Icon}
@@ -275,9 +318,12 @@ function App() {
   const [workspace, setWorkspace] = useState(EMPTY);
   const workspaceRef = useRef(EMPTY);
   const [route, setRoute] = useState(readRoute() || APP_ROUTE);
+  const routeRef = useRef(route);
+  const listScroll = useRef(new Map());
   const [dialog, setDialog] = useState(null);
   const [actionMenu, setActionMenu] = useState(null);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
   const [notice, setNotice] = useState(null);
   const [dark, setDark] = useState(loadTheme);
   const [editorReload, setEditorReload] = useState({});
@@ -312,6 +358,13 @@ function App() {
   const captureFolder = note?.id === 'welcome' ? null : currentFolder;
   const noteState = note ? saver.state[note.id] : null;
   const archived = Boolean((note || folder) && trashed(note || folder, folders));
+  const origin = history.state?.noteList;
+  const originFolder = origin?.kind === 'folder' && folders.find((item) => item.id === origin.id);
+  const noteList = isNoteList(origin) && (origin.kind !== 'folder' || (originFolder && !trashed(originFolder, folders)))
+    ? origin : APP_ROUTE;
+  const listFolder = noteList.kind === 'folder' ? originFolder : null;
+  const focused = Boolean(note && !archived && focusMode);
+  const showNoteBrowser = Boolean(note && !archived && !focused);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -355,22 +408,35 @@ function App() {
     setDialog(next);
   }
 
-  function navigate(kind, id, replace = false) {
-    if (route.kind === 'note' && (route.id !== id || kind !== 'note')) void saver.flush(route.id);
-    writeRoute(kind, id, replace);
-    setRoute({ kind, id });
+  function showRoute(next) {
+    const previous = routeRef.current;
+    if (previous.kind !== next.kind || previous.id !== next.id) {
+      if (isNoteList(previous)) {
+        listScroll.current.set(previous.kind + '/' + previous.id, main.current?.scrollTop || 0);
+      }
+      if (previous.kind === 'note') void saver.flush(previous.id);
+      routeRef.current = next;
+      setRoute(next);
+    }
     setActionMenu(null);
     setMobileOpen(false);
-    main.current?.scrollTo(0, 0);
   }
+
+  function navigate(kind, id, replace = false) {
+    const previous = routeRef.current;
+    const list = isNoteList(previous) ? previous : previous.kind === 'note' ? history.state?.noteList : null;
+    writeRoute(kind, id, replace, kind === 'note' && isNoteList(list) ? { noteList: list } : null);
+    showRoute({ kind, id });
+  }
+
+  useLayoutEffect(() => {
+    const top = listScroll.current.get(route.kind + '/' + route.id) || 0;
+    main.current?.scrollTo(0, top);
+  }, [route.kind, route.id]);
 
   useEffect(() => {
     function fromHistory() {
-      const next = readRoute() || APP_ROUTE;
-      setRoute(next);
-      setActionMenu(null);
-      setMobileOpen(false);
-      main.current?.scrollTo(0, 0);
+      showRoute(readRoute() || APP_ROUTE);
     }
     window.addEventListener('popstate', fromHistory);
     window.addEventListener('hashchange', fromHistory);
@@ -402,7 +468,7 @@ function App() {
         commit(result);
         const next = initialRoute(result);
         writeRoute(next.kind, next.id, true);
-        setRoute(next);
+        showRoute(next);
       }
       setSession(nextSession);
     } catch (problem) {
@@ -697,23 +763,27 @@ function App() {
   if (!session) return <div className="loading-screen"><Brand /><LoaderCircle className="spinner" size={23} aria-label="Opening workspace" /></div>;
   if (!session.authenticated) return <SignIn onSignIn={async (password) => { await api('session', { method: 'POST', body: { password } }); await load(); }} />;
 
-  const saveText = !noteState || noteState.status === 'saved' ? 'Saved' : ({
-    pending: 'Saving…', saving: 'Saving…', failed: 'Unsaved', conflict: 'Conflict',
-  })[noteState.status];
   const actions = note ? noteActions(note) : folder ? folderActions(folder) : [];
   const dialogWorkspace = { folders, notes };
-  return <div className="app-shell">
+  return <div className={'app-shell' + (focused ? ' note-focus-mode' : showNoteBrowser ? ' with-note-browser' : '')}>
     <Sidebar folders={folders} notes={notes} route={route} navigate={navigate} mobileOpen={mobileOpen} setMobileOpen={setMobileOpen}
       openDialog={openDialog} actionMenu={actionMenu} setActionMenu={setActionMenu} folderActions={folderActions} dark={dark}
       toggleTheme={() => setDark(!dark)} requiresAuth={session.requiresAuth} signOut={() => attempt(signOut)} openToday={() => attempt(() => openDaily(dateKey()))} />
-    <div className="main-shell">
+    {showNoteBrowser && <NoteBrowser route={noteList} folder={listFolder} folders={folders}
+      notes={listNotes(noteList, listFolder, notes, activeNotes)} selectedId={note.id} navigate={navigate} />}
+    <div className={'main-shell' + (note ? ' note-shell' : '')}>
       <header className="topbar">
         <IconButton icon={MenuIcon} label="Open sidebar" className="mobile-toggle" onClick={() => setMobileOpen(true)} />
+        {note && <IconButton icon={ChevronLeft} label="Back to notes" className="note-back"
+          onClick={() => navigate(noteList.kind, noteList.id)} />}
         <Breadcrumbs route={route} folder={folder} note={note} folders={folders} navigate={navigate} />
         <div className="top-actions">
-          {note && !archived && <span className={'save-indicator' + (noteState?.status === 'failed' || noteState?.status === 'conflict' ? ' save-error' : '')} role="status">
-            {saveText === 'Saved' && <Check size={14} strokeWidth={1.7} />}{saveText}
-          </span>}
+          {note && !archived && <SaveIndicator status={noteState?.status} className="note-desktop-save" />}
+          {note && !archived && <button type="button" className="note-focus-toggle" aria-label="Focus mode" aria-pressed={focused}
+            onClick={() => setFocusMode(!focusMode)}>
+            {focused ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
+            {focused ? 'Exit focus' : 'Focus'}
+          </button>}
           {note && !archived && <IconButton icon={Star} label={note.starred ? 'Remove from favorites' : 'Add to favorites'}
             className={note.starred ? 'favorite-on' : ''} aria-pressed={note.starred}
             onClick={() => attempt(() => saveNoteUpdate(note.id, { starred: !note.starred }))} />}

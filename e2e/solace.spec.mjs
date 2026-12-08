@@ -4,6 +4,18 @@ const workspaceNav = (page) => page.getByRole('complementary', { name: 'Workspac
 const noteTitle = (page) => page.getByRole('main').getByRole('textbox', { name: 'Note title' });
 const noteBody = (page) => page.getByRole('main').getByRole('textbox', { name: 'Note body' });
 
+async function seedNote(request, title, text, folderId = null) {
+  const response = await request.post('/api/notes', {
+    data: {
+      title,
+      folderId,
+      content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] },
+    },
+  });
+  await expect(response).toBeOK();
+  return response.json();
+}
+
 async function createFolder(page, name) {
   const form = page.getByRole('dialog', { name: 'New folder' });
   await form.getByLabel('Folder name').fill(name);
@@ -71,7 +83,13 @@ test('capture Markdown into Inbox, append to the note, and restore its first ver
   const checklist = noteBody(page).getByRole('checkbox');
   await expect(checklist).toBeVisible();
   await expect(checklist).not.toBeChecked();
-  await expect(noteBody(page).getByRole('link', { name: 'Orientation guide' })).toHaveAttribute('href', 'https://example.com/orientation');
+  const link = noteBody(page).getByRole('link', { name: 'Orientation guide', exact: true });
+  await expect(link).toHaveAttribute('href', 'https://example.com/orientation');
+  await link.click();
+  const openLink = page.getByRole('button', { name: 'Open link', exact: true });
+  await expect(openLink).toBeVisible();
+  await page.getByRole('button', { name: 'Close link preview', exact: true }).click();
+  await expect(openLink).toBeHidden();
 
   const workspace = await request.get('/api/workspace');
   await expect(workspace).toBeOK();
@@ -149,6 +167,47 @@ test('open a due task and reopen the same dated note from Calendar', async ({ pa
   expect(days.filter(day => day.date === '2040-02-29')).toHaveLength(1);
 });
 
+test('open a note from All Notes, focus the editor, and reopen formatted content', async ({ page, request }) => {
+  const title = 'Library release checklist';
+  const text = 'Confirm permissions before moving files.';
+  const note = await seedNote(request, title, text);
+  await page.goto('/#view/all');
+  const row = page.getByRole('main').getByRole('button', { name: title + ' Workspace', exact: true });
+  await expect(row).toContainText(text);
+  await row.click();
+
+  const library = page.getByRole('complementary', { name: 'Note library' });
+  const focus = page.getByRole('button', { name: 'Focus mode', exact: true });
+  await expect(library.getByRole('button', { name: title, exact: true })).toHaveAttribute('aria-current', 'page');
+  await focus.click();
+  await expect(focus).toHaveAttribute('aria-pressed', 'true');
+  await expect(library).toBeHidden();
+  await focus.click();
+  await expect(library).toBeVisible();
+
+  const formatButton = page.getByRole('button', { name: 'Format', exact: true });
+  await formatButton.press('Enter');
+  const formatControls = page.getByRole('group', { name: 'Formatting controls' });
+  await expect(formatControls.getByRole('button', { name: 'Bold', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(formatButton).toBeFocused();
+
+  const body = noteBody(page);
+  await expect(body).toHaveText(text);
+  await body.press('Control+Home');
+  await body.press('Shift+End');
+  const formatting = page.getByRole('group', { name: 'Format selection' });
+  const saved = page.waitForResponse((response) =>
+    response.request().method() === 'PATCH' && new URL(response.url()).pathname === '/api/notes/' + note.id);
+  await formatting.getByRole('button', { name: 'Bold', exact: true }).click();
+  await expect(body.locator('strong')).toHaveText(text);
+  expect((await saved).ok()).toBe(true);
+
+  await page.reload();
+  await expect(noteTitle(page)).toHaveValue(title);
+  await expect(noteBody(page).locator('strong')).toHaveText(text);
+});
+
 test.describe('phone layout', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
@@ -172,5 +231,33 @@ test.describe('phone layout', () => {
     await reply.fill('# A note from my phone\n\nThis fits on one screen.');
     await capture.getByRole('button', { name: 'Save note', exact: true }).click();
     await expect(noteTitle(page)).toHaveValue('A note from my phone');
+  });
+
+  test('returns to the same position in the light-theme note library', async ({ page, request }) => {
+    const result = await request.post('/api/folders', { data: { name: 'Phone library fixture' } });
+    await expect(result).toBeOK();
+    const folder = await result.json();
+    const title = 'Earlier trip notes';
+    await seedNote(request, title, 'Bring the notes from the previous trip.', folder.id);
+    for (let index = 1; index <= 20; index++) {
+      await seedNote(request, 'Recent trip ' + index, 'A recent entry from the trip.', folder.id);
+    }
+
+    await page.addInitScript(() => localStorage.setItem('solace-theme', 'light'));
+    await page.goto('/#folder/' + folder.id);
+    const main = page.getByRole('main');
+    const row = main.getByRole('button', { name: title, exact: true });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await row.scrollIntoViewIfNeeded();
+    const listScroll = await main.evaluate((element) => element.scrollTop);
+    expect(listScroll).toBeGreaterThan(0);
+    await row.click();
+    await expect(noteTitle(page)).toHaveValue(title);
+    await expect(page.getByRole('complementary', { name: 'Note library' })).toBeHidden();
+
+    await page.getByRole('button', { name: 'Back to notes', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp('#folder/' + folder.id + '$'));
+    await expect(row).toBeInViewport();
+    await expect.poll(() => main.evaluate((element) => element.scrollTop)).toBeCloseTo(listScroll, 0);
   });
 });

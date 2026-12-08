@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Archive, ArrowDownToLine, ArrowRight, CalendarCheck, CalendarDays, ChevronDown, ChevronRight, CircleHelp,
   ClipboardPaste, Ellipsis, FileText, Folder, FolderPlus, History, Inbox, LayoutGrid, Leaf, LibraryBig, LogOut,
@@ -19,6 +19,38 @@ export const views = [
 
 const folderOrder = (a, b) => a.name.localeCompare(b.name);
 export const newestFirst = (a, b) => b.updatedAt.localeCompare(a.updatedAt);
+const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+
+function notePreview(content) {
+  let preview = '';
+  const limit = 180;
+
+  function append(value) {
+    if (!value) return;
+    const text = value.replace(/\s+/g, ' ');
+    preview += !preview || preview.endsWith(' ') ? text.trimStart() : text;
+  }
+
+  function visit(node) {
+    if (node.type === 'text') {
+      append(node.text);
+      return;
+    }
+    if (node.type === 'linkCard') append(node.attrs?.title || node.attrs?.description);
+    if (node.type === 'attachment') append(node.attrs?.name);
+    if (node.type === 'image') append(node.attrs?.alt);
+    for (const child of node.content || []) {
+      if (preview.length > limit) break;
+      visit(child);
+    }
+    if (preview && !preview.endsWith(' ')) preview += ' ';
+  }
+
+  if (content) visit(content);
+  const excerpt = preview.trimEnd();
+  return excerpt.length > limit ? excerpt.slice(0, limit - 1).trimEnd() + '…' : excerpt;
+}
 
 export function folderIcon(folder) {
   return folder.name.toLowerCase() === 'inbox' ? Inbox : Folder;
@@ -58,6 +90,14 @@ export function Sidebar({ folders, notes, route, navigate, mobileOpen, setMobile
   const rootFolders = activeFolders.filter((folder) => folder.parentId === null).sort(folderOrder);
   const settingsOpen = actionMenu === 'settings';
 
+  function renderView({ id, label, icon: Icon }) {
+    const active = (route?.kind === 'view' && route.id === id) || (route?.kind === 'tag' && id === 'tags');
+    return <button type="button" key={id} className={'side-nav' + (active ? ' active' : '')}
+      onClick={() => navigate('view', id)} aria-current={active ? 'page' : undefined}>
+      <Icon size={17} strokeWidth={1.6} /><span>{label}</span>
+    </button>;
+  }
+
   function renderFolder(folder, depth = 0) {
     const children = activeFolders.filter((candidate) => candidate.parentId === folder.id).sort(folderOrder);
     const childNotes = notes.filter((note) => !note.archivedAt && note.folderId === folder.id).sort((a, b) => a.title.localeCompare(b.title));
@@ -76,7 +116,8 @@ export function Sidebar({ folders, notes, route, navigate, mobileOpen, setMobile
           <button type="button" className="tree-link" onClick={() => navigate('folder', folder.id)} aria-current={active ? 'page' : undefined}>
             <Icon size={16} strokeWidth={1.65} /><span>{folder.name}</span>
           </button>
-          <IconButton icon={Ellipsis} label={'Actions for ' + folder.name} className="tree-more" onClick={() => setActionMenu(actionMenu === menu ? null : menu)} />
+          <IconButton icon={Ellipsis} label={'Actions for ' + folder.name} className="tree-more" aria-expanded={actionMenu === menu}
+            onClick={() => setActionMenu(actionMenu === menu ? null : menu)} />
           {actionMenu === menu && <Menu items={folderActions(folder)} close={() => setActionMenu(null)} className="tree-menu" />}
         </div>
         {open && <>
@@ -111,15 +152,10 @@ export function Sidebar({ folders, notes, route, navigate, mobileOpen, setMobile
       </div>
       <nav className="side-scroll">
         <div className="side-views">
-          {views.map(({ id, label, icon: Icon }) => {
-            const active = (route?.kind === 'view' && route.id === id) || (route?.kind === 'tag' && id === 'tags');
-            return <button type="button" key={id} className={'side-nav' + (active ? ' active' : '')}
-              onClick={() => navigate('view', id)} aria-current={active ? 'page' : undefined}>
-              <Icon size={17} strokeWidth={1.6} /><span>{label}</span>
-            </button>;
-          })}
+          {views.slice(0, 3).map(renderView)}
           <button type="button" className="side-nav" onClick={openToday}><CalendarCheck size={17} strokeWidth={1.6} /><span>Today’s note</span></button>
         </div>
+        <div className="side-views side-secondary">{views.slice(3).map(renderView)}</div>
         <div className="side-section-heading">
           <span>Folders</span>
           <IconButton icon={Plus} label="New folder" onClick={() => openDialog({ type: 'newFolder', parentId: null })} />
@@ -128,7 +164,7 @@ export function Sidebar({ folders, notes, route, navigate, mobileOpen, setMobile
       </nav>
       <div className="side-bottom">
         <div className="workspace-caption"><span className="workspace-dot" /> Personal workspace</div>
-        <IconButton icon={Settings2} label="Workspace settings" onClick={() => setActionMenu(settingsOpen ? null : 'settings')} />
+        <IconButton icon={Settings2} label="Workspace settings" aria-expanded={settingsOpen} onClick={() => setActionMenu(settingsOpen ? null : 'settings')} />
         {settingsOpen && <Menu className="settings-popup" close={() => setActionMenu(null)} items={[
         { label: 'Import notes or backup', icon: ArrowDownToLine, action: () => openDialog({ type: 'import' }) },
           { label: 'Download workspace backup', icon: ArrowDownToLine, action: () => openDialog({ type: 'backup' }) },
@@ -140,13 +176,31 @@ export function Sidebar({ folders, notes, route, navigate, mobileOpen, setMobile
   </>;
 }
 
-export function NoteRow({ note, folders, onClick, showFolder = true }) {
-  const folder = folders.find((item) => item.id === note.folderId);
-  return <button type="button" className="item-row" onClick={onClick}>
-    <span className="item-symbol">{note.icon || <FileText size={18} strokeWidth={1.55} />}</span>
-    <span className="item-text"><strong>{note.title || 'Untitled'}</strong>{showFolder && <small>{folder?.name || 'Workspace'}</small>}</span>
-    {note.starred && <Star className="row-star" size={14} strokeWidth={1.5} />}
-    <ArrowRight className="item-arrow" size={15} strokeWidth={1.6} />
+export function NoteRow({ note, folders, onClick, showFolder = true, selected = false, compact = false }) {
+  const rowId = useId();
+  const folderName = showFolder ? folders.find((item) => item.id === note.folderId)?.name || 'Workspace' : '';
+  const title = note.title || 'Untitled';
+  const preview = useMemo(() => notePreview(note.content), [note.content]);
+  const edited = new Date(note.updatedAt);
+  const fullEditedDate = Number.isNaN(edited.getTime()) ? '' : fullDate.format(edited);
+  const editedDate = edited.getFullYear() === new Date().getFullYear() ? shortDate.format(edited) : fullEditedDate;
+  const description = [preview && rowId + '-preview', editedDate && rowId + '-date'].filter(Boolean).join(' ');
+  const className = ['item-row', 'note-row', compact && 'note-row-compact', selected && 'selected'].filter(Boolean).join(' ');
+
+  return <button type="button" className={className} onClick={onClick}
+    aria-label={[title, folderName].filter(Boolean).join(' ')} aria-current={selected ? 'page' : undefined}
+    aria-describedby={description || undefined}>
+    {note.icon && <span className="item-symbol" aria-hidden="true">{note.icon}</span>}
+    <span className="item-text">
+      <strong>{title}</strong>
+      {preview && <small className="note-row-preview" id={rowId + '-preview'}>{preview}</small>}
+    </span>
+    {note.starred && <Star className="row-star" size={14} strokeWidth={1.5} aria-hidden="true" />}
+    <span className="note-row-meta">
+      {editedDate && <time className="note-row-date" id={rowId + '-date'} dateTime={note.updatedAt}
+        aria-label={'Edited ' + fullEditedDate} title={'Edited ' + fullEditedDate}>{editedDate}</time>}
+      {folderName && <small className="note-row-folder">{folderName}</small>}
+    </span>
   </button>;
 }
 
@@ -202,7 +256,7 @@ export function SearchDialog({ folders, notes, navigate, close }) {
         <div className={index === highlight ? 'search-highlight' : ''} key={item.id}>
           {kind === 'folder'
             ? <FolderRow folder={item} count="Folder" onClick={() => select(kind, item.id)} />
-            : <NoteRow note={item} folders={folders} onClick={() => select(kind, item.id)} />}
+            : <NoteRow note={item} folders={folders} compact onClick={() => select(kind, item.id)} />}
         </div>
       ))}</div> : <div className="search-empty">No matching notes or folders.</div>}
     </div>
@@ -275,7 +329,7 @@ export function NewButton({ menuOpen, setActionMenu, openDialog, folderId }) {
     <button className="button primary new-note-button" type="button" aria-label="New note" onClick={() => openDialog({ type: 'newNote', parentId: folderId })}>
       <Plus size={16} /> <span>New note</span>
     </button>
-    <IconButton icon={ChevronDown} label="More create options" className="new-extra" onClick={() => setActionMenu(menuOpen ? null : 'new')} />
+    <IconButton icon={ChevronDown} label="More create options" className="new-extra" aria-expanded={menuOpen} onClick={() => setActionMenu(menuOpen ? null : 'new')} />
     {menuOpen && <Menu close={() => setActionMenu(null)} items={[
       { label: 'New note', icon: FileText, action: () => openDialog({ type: 'newNote', parentId: folderId }) },
       { label: 'New folder', icon: FolderPlus, action: () => openDialog({ type: 'newFolder', parentId: folderId }) },

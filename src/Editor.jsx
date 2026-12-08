@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import { Node } from '@tiptap/core';
+import { TextSelection } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
 import { TaskList } from '@tiptap/extension-list';
 import { Placeholder } from '@tiptap/extensions';
@@ -9,7 +10,7 @@ import {
   ArrowDown, ArrowUp, ArrowUpRight, Bold, Check, ChevronDown, ChevronRight, Code2, Copy,
   FileText, GripVertical, Heading1, Heading2, Heading3, Info, Italic, Lightbulb, Link2,
   List, ListChecks, ListOrdered, Minus, PanelTop, Paperclip, Pilcrow, Plus, Quote, Redo2,
-  SquareCode, Strikethrough, Table2, TriangleAlert, Underline, Undo2, X,
+  SquareCode, Strikethrough, Table2, TriangleAlert, Type, Underline, Undo2, X,
 } from 'lucide-react';
 import {
   Attachment, Callout, Details, DetailsContent, DetailsSummary, TaskItem, calloutBlock, currentBlock, insertDetails, runBlockAction,
@@ -47,6 +48,11 @@ const formatOptions = [
   { label: 'Underline', Icon: Underline, mark: 'underline', command: 'toggleUnderline' },
   { label: 'Strikethrough', Icon: Strikethrough, mark: 'strike', command: 'toggleStrike' },
   { label: 'Inline code', Icon: Code2, mark: 'code', command: 'toggleCode' },
+];
+
+const tableOptions = [
+  ['Add row', 'addRowAfter'], ['Add column', 'addColumnAfter'],
+  ['Remove row', 'deleteRow'], ['Remove column', 'deleteColumn'], ['Remove table', 'deleteTable'],
 ];
 
 function allowedLink(value) {
@@ -190,17 +196,23 @@ export default function Editor({ content, onChange, notes = [], onOpenNote, onOp
   const root = useRef(null);
   const callbacks = useRef({});
   const closedSlash = useRef(null);
+  const dismissedSelection = useRef(null);
   const linkInput = useRef(null);
   const cardInput = useRef(null);
   const addButton = useRef(null);
+  const formatButton = useRef(null);
+  const formatPanel = useRef(null);
   const blockOptionsRef = useRef(null);
   const blockActionsButton = useRef(null);
   const blockActionsRef = useRef(null);
   const fileInput = useRef(null);
   const blockId = useId();
   const actionsId = useId();
+  const formatId = useId();
   const [blockMenu, setBlockMenu] = useState(null);
   const [actionsMenu, setActionsMenu] = useState(null);
+  const [formatMenu, setFormatMenu] = useState(null);
+  const [selectionPlacement, setSelectionPlacement] = useState(null);
   const [linkForm, setLinkForm] = useState(null);
   const [linkPreview, setLinkPreview] = useState(null);
   const [cardForm, setCardForm] = useState(null);
@@ -214,8 +226,9 @@ export default function Editor({ content, onChange, notes = [], onOpenNote, onOp
       'aria-multiline': 'true',
     },
     handleKeyDown: (_view, event) => callbacks.current.keyDown?.(event) ?? false,
-    handleClick: (_view, position, event) => callbacks.current.click?.(position, event) ?? false,
-    handleDOMEvents: { click: (view, event) => callbacks.current.elementClick?.(view, event) ?? false },
+    handleDOMEvents: {
+      click: (view, event) => callbacks.current.elementClick?.(view, event) || callbacks.current.click?.(view, event) || false,
+    },
     handlePaste: (_view, event) => callbacks.current.pasteFiles?.(event) ?? false,
     handleDrop: (view, event) => callbacks.current.dropFiles?.(view, event) ?? false,
   }), []);
@@ -230,6 +243,10 @@ export default function Editor({ content, onChange, notes = [], onOpenNote, onOp
     editorProps,
     onUpdate: ({ editor: instance }) => callbacks.current.update?.(instance),
     onSelectionUpdate: ({ editor: instance }) => callbacks.current.selection?.(instance),
+    onFocus: ({ editor: instance }) => callbacks.current.selection?.(instance),
+    onBlur: ({ event }) => {
+      if (!formatPanel.current?.contains(event.relatedTarget)) setSelectionPlacement(null);
+    },
   });
 
   const format = useEditorState({
@@ -256,11 +273,13 @@ export default function Editor({ content, onChange, notes = [], onOpenNote, onOp
   useEffect(() => {
     const viewport = window.visualViewport;
     const surface = root.current;
-    if (!viewport || !surface || !editor) return undefined;
+    if (!surface || !editor) return undefined;
     let frame;
     function syncViewport() {
-      surface.style.setProperty('--editor-visible-top', `${viewport.offsetTop}px`);
-      surface.style.setProperty('--editor-visible-height', `${viewport.height}px`);
+      if (viewport) {
+        surface.style.setProperty('--editor-visible-top', `${viewport.offsetTop}px`);
+        surface.style.setProperty('--editor-visible-height', `${viewport.height}px`);
+      }
       callbacks.current.reposition?.(editor);
     }
     function scheduleSync() {
@@ -268,12 +287,16 @@ export default function Editor({ content, onChange, notes = [], onOpenNote, onOp
       frame = requestAnimationFrame(syncViewport);
     }
     syncViewport();
-    viewport.addEventListener('resize', scheduleSync);
-    viewport.addEventListener('scroll', scheduleSync);
+    viewport?.addEventListener('resize', scheduleSync);
+    viewport?.addEventListener('scroll', scheduleSync);
+    window.addEventListener('scroll', scheduleSync, { capture: true, passive: true });
+    window.addEventListener('resize', scheduleSync);
     return () => {
       cancelAnimationFrame(frame);
-      viewport.removeEventListener('resize', scheduleSync);
-      viewport.removeEventListener('scroll', scheduleSync);
+      viewport?.removeEventListener('resize', scheduleSync);
+      viewport?.removeEventListener('scroll', scheduleSync);
+      window.removeEventListener('scroll', scheduleSync, true);
+      window.removeEventListener('resize', scheduleSync);
     };
   }, [editor]);
 
@@ -291,13 +314,15 @@ export default function Editor({ content, onChange, notes = [], onOpenNote, onOp
     }
   }, [blockId, blockMenu, editor]);
 
-  const menuIsOpen = Boolean(blockMenu || actionsMenu || linkForm || linkPreview || cardForm);
+  const menuIsOpen = Boolean(blockMenu || actionsMenu || formatMenu || selectionPlacement || linkForm || linkPreview || cardForm);
   useEffect(() => {
     if (!menuIsOpen) return undefined;
     function closeOutside(event) {
       if (root.current?.contains(event.target)) return;
       setBlockMenu(null);
       setActionsMenu(null);
+      setFormatMenu(null);
+      setSelectionPlacement(null);
       setLinkForm(null);
       setLinkPreview(null);
       setCardForm(null);
@@ -323,6 +348,11 @@ export default function Editor({ content, onChange, notes = [], onOpenNote, onOp
   useEffect(() => {
     if (actionsMenu?.usingKeyboard) blockActionsRef.current?.querySelector('button:not(:disabled)')?.focus();
   }, [actionsMenu]);
+
+  const formatOpenedWithKeyboard = formatMenu?.usingKeyboard;
+  useEffect(() => {
+    if (formatOpenedWithKeyboard) formatPanel.current?.querySelector('button:not(:disabled)')?.focus();
+  }, [formatOpenedWithKeyboard]);
 
   function refreshSlash(instance) {
     if (!instance.isEditable || !root.current) return;
@@ -350,6 +380,7 @@ export default function Editor({ content, onChange, notes = [], onOpenNote, onOp
   }
 
   function toggleBlocks(event) {
+    setFormatMenu(null);
     if (blockMenu?.kind === 'toolbar') {
       closeBlocks();
       return;
@@ -367,6 +398,7 @@ export default function Editor({ content, onChange, notes = [], onOpenNote, onOp
 
   function toggleActions(event) {
     closeBlocks();
+    setFormatMenu(null);
     setLinkForm(null);
     setLinkPreview(null);
     setCardForm(null);
@@ -383,6 +415,58 @@ export default function Editor({ content, onChange, notes = [], onOpenNote, onOp
   function applyBlockAction(action) {
     setActionsMenu(null);
     runBlockAction(editor, action);
+  }
+
+  function refreshSelectionFormatting(instance) {
+    const selection = instance.state.selection;
+    if (!(selection instanceof TextSelection) || selection.empty) {
+      dismissedSelection.current = null;
+      setSelectionPlacement(null);
+      return;
+    }
+    const key = `${selection.from}:${selection.to}`;
+    if (dismissedSelection.current === key) return;
+    dismissedSelection.current = null;
+    if (!root.current || !instance.isEditable || !instance.isFocused) return;
+    const viewport = window.visualViewport;
+    const top = viewport?.offsetTop ?? 0;
+    const bottom = top + (viewport?.height ?? window.innerHeight);
+    const anchor = instance.view.coordsAtPos(selection.to);
+    if (anchor.bottom < top || anchor.top > bottom) {
+      setSelectionPlacement(null);
+      return;
+    }
+    const touch = matchMedia('(max-width: 700px), (hover: none) and (pointer: coarse)').matches;
+    const next = menuPlacement(root.current.getBoundingClientRect(), anchor, touch ? 282 : 214, touch ? 60 : 44);
+    setSelectionPlacement(current => current && Object.keys(next).every(name => current[name] === next[name]) ? current : next);
+  }
+
+  function dismissSelectionFormatting() {
+    const { from, to } = editor.state.selection;
+    dismissedSelection.current = `${from}:${to}`;
+    setSelectionPlacement(null);
+  }
+
+  function getFormatPlacement() {
+    return menuPlacement(root.current.getBoundingClientRect(), formatButton.current.getBoundingClientRect(), 300, 210);
+  }
+
+  function toggleFormatting(event) {
+    closeBlocks();
+    setActionsMenu(null);
+    setLinkForm(null);
+    setLinkPreview(null);
+    setCardForm(null);
+    if (formatMenu) {
+      setFormatMenu(null);
+    } else {
+      setFormatMenu({ placement: getFormatPlacement(), usingKeyboard: !event.detail });
+    }
+  }
+
+  function applyFormatting(command) {
+    setFormatMenu(null);
+    editor.chain().focus()[command]().run();
   }
 
   function followLink(href) {
@@ -406,6 +490,7 @@ export default function Editor({ content, onChange, notes = [], onOpenNote, onOp
     const selection = editor.state.selection;
     closeBlocks();
     setActionsMenu(null);
+    setFormatMenu(null);
     setLinkPreview(null);
     setCardForm(null);
     setLinkForm({
@@ -519,6 +604,13 @@ export default function Editor({ content, onChange, notes = [], onOpenNote, onOp
   callbacks.current = {
     reposition(instance) {
       if (blockMenu?.kind === 'slash') refreshSlash(instance);
+      if (selectionPlacement) refreshSelectionFormatting(instance);
+      if (formatMenu && formatButton.current) {
+        const placement = getFormatPlacement();
+        if (Object.keys(placement).some(name => placement[name] !== formatMenu.placement[name])) {
+          setFormatMenu({ ...formatMenu, placement });
+        }
+      }
     },
     update(instance) {
       if (instance.isEditable) onChange?.(instance.getJSON());
@@ -527,6 +619,7 @@ export default function Editor({ content, onChange, notes = [], onOpenNote, onOp
     },
     selection(instance) {
       refreshSlash(instance);
+      refreshSelectionFormatting(instance);
     },
     keyDown(event) {
       if (event.isComposing) return false;
@@ -555,15 +648,21 @@ export default function Editor({ content, onChange, notes = [], onOpenNote, onOp
         setLinkPreview(null);
         return true;
       }
+      if (event.key === 'Escape' && (formatMenu || selectionPlacement)) {
+        setFormatMenu(null);
+        dismissSelectionFormatting();
+        return true;
+      }
       return false;
     },
-    click(position, event) {
+    click(view, event) {
       if (actionsMenu) setActionsMenu(null);
       if (event.target?.closest?.('[data-solace-card], [data-solace-attachment]')) return false;
       const anchor = event.target?.closest?.('a[href]');
       const href = anchor?.getAttribute('href');
       if (!href) {
         if (blockMenu?.kind === 'toolbar') closeBlocks();
+        if (formatMenu) setFormatMenu(null);
         if (linkForm) setLinkForm(null);
         if (cardForm) setCardForm(null);
         setLinkPreview(null);
@@ -573,6 +672,8 @@ export default function Editor({ content, onChange, notes = [], onOpenNote, onOp
       if (readOnly || event.metaKey || event.ctrlKey) {
         followLink(href);
       } else {
+        const coordinatePosition = event.detail ? view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos : undefined;
+        const position = coordinatePosition ?? view.posAtDOM(anchor, 0);
         closeBlocks();
         setLinkForm(null);
         setLinkPreview({ href, position, placement: menuPlacement(root.current.getBoundingClientRect(), anchor.getBoundingClientRect(), 270, 82) });
@@ -631,6 +732,8 @@ export default function Editor({ content, onChange, notes = [], onOpenNote, onOp
   };
 
   const availableBlocks = blockMenu ? matchingBlocks(blockMenu.query) : [];
+  const formattingPlacement = !blockMenu && !actionsMenu && !linkForm && !linkPreview && !cardForm
+    && (formatMenu?.placement ?? selectionPlacement);
   const noteMatches = linkForm?.mode === 'note'
     ? notes.filter(note => !note.archivedAt && (note.title || 'Untitled').toLowerCase().includes(linkForm.query.trim().toLowerCase())).slice(0, 30)
     : [];
@@ -639,32 +742,20 @@ export default function Editor({ content, onChange, notes = [], onOpenNote, onOp
     <div className="sol-editor" ref={root}>
       {editor && !readOnly && (
         <div className="sol-editor__toolbar" role="group" aria-label="Note formatting">
-          <span className="sol-editor__toolbar-group">
-            <ToolbarButton
-              label="Add block" Icon={Plus} buttonRef={addButton}
-              onClick={toggleBlocks} aria-expanded={blockMenu?.kind === 'toolbar'}
-              aria-controls={blockMenu?.kind === 'toolbar' ? blockId : undefined}
-            >
-              <span className="sol-editor__block-label">Block</span>
-              <ChevronDown className="sol-editor__block-arrow" size={12} aria-hidden="true" />
-            </ToolbarButton>
-            <ToolbarButton label="Block actions" Icon={GripVertical} buttonRef={blockActionsButton}
-              disabled={!format?.block} aria-expanded={Boolean(actionsMenu)} aria-controls={actionsMenu ? actionsId : undefined} onClick={toggleActions} />
-          </span>
-          <span className="sol-editor__toolbar-group">
-            {formatOptions.map(({ label, Icon, mark, command }) => (
-              <ToolbarButton key={mark} label={label} Icon={Icon} active={format?.[mark] ?? false} onClick={() => editor.chain().focus()[command]().run()} />
-            ))}
-          </span>
-          <span className="sol-editor__toolbar-group">
-            <ToolbarButton label="Add or edit link" Icon={Link2} active={format?.link ?? false} onClick={event => openLinkForm('web', null, event.currentTarget.getBoundingClientRect())} />
-            <ToolbarButton label="Link to a note" Icon={FileText} onClick={event => openLinkForm('note', null, event.currentTarget.getBoundingClientRect())} />
-            <ToolbarButton label="Attach a file or image" Icon={Paperclip} disabled={uploadStatus?.pending} onClick={() => fileInput.current?.click()} />
-          </span>
-          <span className="sol-editor__toolbar-group">
-            <ToolbarButton label="Undo" Icon={Undo2} disabled={!format?.undo} onClick={() => editor.chain().focus().undo().run()} />
-            <ToolbarButton label="Redo" Icon={Redo2} disabled={!format?.redo} onClick={() => editor.chain().focus().redo().run()} />
-          </span>
+          <ToolbarButton
+            label="Add block" Icon={Plus} buttonRef={addButton}
+            onClick={toggleBlocks} aria-expanded={blockMenu?.kind === 'toolbar'}
+            aria-controls={blockMenu?.kind === 'toolbar' ? blockId : undefined}
+          >
+            <span className="sol-editor__block-label">Add block</span>
+          </ToolbarButton>
+          <ToolbarButton label="Format" Icon={Type} buttonRef={formatButton}
+            onClick={toggleFormatting} aria-expanded={Boolean(formatMenu)} aria-controls={formatMenu ? formatId : undefined}>
+            <span className="sol-editor__block-label">Format</span>
+            <ChevronDown className="sol-editor__block-arrow" size={12} aria-hidden="true" />
+          </ToolbarButton>
+          <ToolbarButton label="Block actions" Icon={GripVertical} buttonRef={blockActionsButton}
+            disabled={!format?.block} aria-expanded={Boolean(actionsMenu)} aria-controls={actionsMenu ? actionsId : undefined} onClick={toggleActions} />
         </div>
       )}
 
@@ -675,17 +766,53 @@ export default function Editor({ content, onChange, notes = [], onOpenNote, onOp
       }} />}
       {uploadStatus && <p className="sol-editor__upload-status" role={uploadStatus.error ? 'alert' : 'status'}>{uploadStatus.message}</p>}
 
-      {format?.table && !readOnly && (
-        <div className="sol-editor__table-tools" role="group" aria-label="Table formatting">
-          <button type="button" onClick={() => editor.chain().focus().addRowAfter().run()}>Add row</button>
-          <button type="button" onClick={() => editor.chain().focus().addColumnAfter().run()}>Add column</button>
-          <button type="button" onClick={() => editor.chain().focus().deleteRow().run()}>Remove row</button>
-          <button type="button" onClick={() => editor.chain().focus().deleteColumn().run()}>Remove column</button>
-          <button type="button" onClick={() => editor.chain().focus().deleteTable().run()}>Remove table</button>
+      <EditorContent editor={editor} />
+
+      {formattingPlacement && !readOnly && (
+        <div id={formatId} ref={formatPanel}
+          className={'sol-editor__pop sol-editor__format-panel' + (formatMenu ? ' is-expanded' : '')}
+          style={formattingPlacement} role="group" aria-label={formatMenu ? 'Formatting controls' : 'Format selection'}
+          onKeyDown={event => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            if (formatMenu) {
+              setFormatMenu(null);
+              formatButton.current?.focus();
+            } else {
+              dismissSelectionFormatting();
+              editor.commands.focus();
+            }
+          }}>
+          <div className="sol-editor__format-row">
+            {formatOptions.map(({ label, Icon, mark, command }) => (
+              <ToolbarButton key={mark} label={label} Icon={Icon} active={format?.[mark] ?? false} onClick={() => applyFormatting(command)} />
+            ))}
+            <ToolbarButton label="Add or edit link" Icon={Link2} active={format?.link ?? false}
+              onClick={event => openLinkForm('web', null, event.currentTarget.getBoundingClientRect())} />
+          </div>
+          {formatMenu && <>
+            <div className="sol-editor__format-row">
+              <ToolbarButton label="Link to a note" Icon={FileText}
+                onClick={event => openLinkForm('note', null, event.currentTarget.getBoundingClientRect())}>
+                <span className="sol-editor__block-label">Link note</span>
+              </ToolbarButton>
+              <ToolbarButton label="Attach a file or image" Icon={Paperclip} disabled={uploadStatus?.pending}
+                onClick={() => { setFormatMenu(null); fileInput.current?.click(); }}>
+                <span className="sol-editor__block-label">Attach</span>
+              </ToolbarButton>
+              <ToolbarButton label="Undo" Icon={Undo2} disabled={!format?.undo} onClick={() => applyFormatting('undo')} />
+              <ToolbarButton label="Redo" Icon={Redo2} disabled={!format?.redo} onClick={() => applyFormatting('redo')} />
+            </div>
+            {format?.table && (
+              <div className="sol-editor__table-tools" role="group" aria-label="Table formatting">
+                {tableOptions.map(([label, command]) => (
+                  <button type="button" key={command} onMouseDown={event => event.preventDefault()} onClick={() => applyFormatting(command)}>{label}</button>
+                ))}
+              </div>
+            )}
+          </>}
         </div>
       )}
-
-      <EditorContent editor={editor} />
 
       {actionsMenu && !readOnly && (
         <div id={actionsId} ref={blockActionsRef} className="sol-editor__pop sol-editor__block-actions" style={actionsMenu.placement} role="group" aria-label="Block actions"

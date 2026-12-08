@@ -6,8 +6,8 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#121824",
-  "theme_color": "#0e1118",
+  "background_color": "#141c23",
+  "theme_color": "#11181e",
   "icons": [
     {
       "src": "/solace-192.png",

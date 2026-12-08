@@ -1,10 +1,11 @@
 .sol-editor {
-  --editor-ink: var(--ink, #172133);
-  --editor-muted: var(--muted, #505e72);
-  --editor-accent: var(--accent, #245bb2);
-  --editor-paper: var(--paper, #f6f8fc);
-  --editor-line: var(--line, #dbe3f0);
-  --editor-soft: color-mix(in srgb, var(--editor-accent) 8%, var(--editor-paper));
+  --editor-ink: var(--ink, #16232d);
+  --editor-muted: var(--muted, #4e606e);
+  --editor-accent: var(--accent, #00687b);
+  --editor-paper: var(--paper, #f3f6f8);
+  --editor-panel: var(--surface, var(--editor-paper));
+  --editor-line: var(--line, #d1dce3);
+  --editor-soft: color-mix(in srgb, var(--editor-accent) 8%, var(--editor-panel));
   position: relative;
   min-width: 0;
   color: var(--editor-ink);
@@ -14,22 +15,10 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 0;
-  padding: 7px 0;
-  margin: 1.45rem 0 1.65rem;
-  border-block: 1px solid var(--editor-line);
+  gap: 3px;
+  margin: 0.2rem 0 1rem;
   color: var(--editor-muted);
 }
-
-.sol-editor__toolbar-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 6px;
-}
-
-.sol-editor__toolbar-group:first-child { padding-left: 0; }
-.sol-editor__toolbar-group + .sol-editor__toolbar-group { border-left: 1px solid var(--editor-line); }
 
 .sol-editor :where(button) { font: inherit; }
 
@@ -48,13 +37,21 @@
   cursor: pointer;
 }
 
-.sol-editor__tool:is(:hover, [aria-pressed="true"], [aria-expanded="true"]):not(:disabled) {
-  color: var(--editor-ink);
+.sol-editor__tool:is([aria-pressed="true"], [aria-expanded="true"]):not(:disabled) {
+  color: var(--editor-accent);
   background: var(--editor-soft);
 }
 
+@media (hover: hover) {
+  .sol-editor__tool:hover:not(:disabled) {
+    color: var(--editor-accent);
+    background: var(--editor-soft);
+  }
+}
+
+.sol-editor__toolbar .sol-editor__tool:has(.sol-editor__block-label) { padding-inline: 8px; }
 .sol-editor__tool:disabled { opacity: 0.43; cursor: default; }
-.sol-editor__block-label { font-size: 0.77rem; font-weight: 650; }
+.sol-editor__block-label { font-size: 0.8rem; font-weight: 600; }
 .sol-editor__block-arrow { opacity: 0.65; }
 
 .sol-editor :is(button, input, textarea):focus-visible {
@@ -63,9 +60,9 @@
 }
 
 .sol-editor__prose {
-  font-size: 1rem;
+  font-size: 1.035rem;
   font-weight: 400;
-  line-height: 1.75;
+  line-height: 1.7;
   overflow-wrap: anywhere;
   min-height: 210px;
   outline: none;
@@ -74,7 +71,7 @@
 }
 
 .sol-editor__prose > :first-child { margin-top: 0; }
-.sol-editor__prose p { margin: 0.65em 0; }
+.sol-editor__prose p { margin: 0.72em 0; }
 .sol-editor__prose p.is-editor-empty:first-child::before {
   color: var(--editor-muted);
   opacity: 0.8;
@@ -86,16 +83,16 @@
 
 .sol-editor__prose :is(h1, h2, h3, h4, h5, h6) {
   font-family: var(--serif, Georgia, serif);
-  font-weight: 550;
+  font-weight: 400;
   line-height: 1.18;
   color: var(--editor-ink);
   margin: 1.3em 0 0.45em;
   letter-spacing: -0.025em;
 }
 
-.sol-editor__prose h1 { font-size: 2.15rem; }
-.sol-editor__prose h2 { font-size: 1.75rem; }
-.sol-editor__prose h3 { font-size: 1.34rem; }
+.sol-editor__prose h1 { font-size: 2.25rem; }
+.sol-editor__prose h2 { font-size: 1.85rem; }
+.sol-editor__prose h3 { font-size: 1.45rem; }
 .sol-editor__prose :is(h4, h5, h6) { font-size: 1.12rem; }
 .sol-editor__prose :is(ul, ol) { padding-left: 1.5em; margin: 0.5em 0 1em; }
 .sol-editor__prose ul { list-style: disc; }
@@ -127,8 +124,8 @@
   min-width: 0;
   margin: 0.95rem 0;
   border: 1px solid var(--editor-line);
-  border-radius: 8px;
-  background: var(--editor-paper);
+  border-radius: 10px;
+  background: var(--editor-panel);
   transition: border-color 140ms ease, background 140ms ease;
 }
 
@@ -188,9 +185,7 @@
 .sol-editor__prose blockquote {
   margin: 1.35rem 0;
   border-left: 3px solid color-mix(in srgb, var(--editor-accent) 45%, var(--editor-line));
-  padding: 0.72rem 1.12rem;
-  border-radius: 0 6px 6px 0;
-  background: var(--editor-soft);
+  padding: 0.35rem 1.05rem;
   color: var(--editor-ink);
 }
 
@@ -201,8 +196,8 @@
   position: relative;
   margin: 1rem 0;
   padding: 0.78rem 1rem 0.78rem 2.9rem;
-  border: 1px solid var(--editor-line);
-  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--editor-accent) 12%, var(--editor-line));
+  border-radius: 10px;
   background: var(--editor-soft);
 }
 
@@ -225,8 +220,8 @@
 
 .sol-editor__callout[data-kind="tip"] { background: color-mix(in srgb, var(--editor-accent) 12%, var(--editor-paper)); }
 .sol-editor__callout[data-kind="tip"]::before { content: '✦'; border: 0; font-size: 1rem; }
-.sol-editor__callout[data-kind="warning"] { background: color-mix(in srgb, #b88a32 13%, var(--editor-paper)); }
-.sol-editor__callout[data-kind="warning"]::before { content: '!'; color: color-mix(in srgb, #ae7513 70%, var(--editor-ink)); }
+.sol-editor__callout[data-kind="warning"] { background: color-mix(in srgb, var(--danger) 12%, var(--editor-paper)); }
+.sol-editor__callout[data-kind="warning"]::before { content: '!'; color: var(--danger); }
 .sol-editor__callout > :first-child { margin-top: 0; }
 .sol-editor__callout > :last-child { margin-bottom: 0; }
 
@@ -283,8 +278,8 @@
 .sol-editor__attachment {
   margin: 0.9rem 0;
   border: 1px solid var(--editor-line);
-  border-radius: 8px;
-  background: var(--editor-soft);
+  border-radius: 10px;
+  background: var(--editor-panel);
   overflow: hidden;
 }
 
@@ -309,7 +304,7 @@
 .sol-editor__attachment-name { flex: 0 1 auto; min-width: 0; font-weight: 650; }
 .sol-editor__attachment-size { color: var(--editor-muted); font-size: 0.76rem; }
 .sol-editor__attachment figcaption a { margin-inline-start: auto; font-weight: 600; }
-.sol-editor__upload-status { margin: -0.7rem 0 1rem; color: var(--editor-muted); font-size: 0.8rem; }
+.sol-editor__upload-status { margin: 0 0 0.75rem; color: var(--editor-muted); font-size: 0.8rem; }
 .sol-editor__upload-status[role="alert"] { color: var(--editor-ink); }
 
 .sol-editor__prose code {
@@ -349,18 +344,18 @@
   vertical-align: -0.05em;
 }
 
-.sol-editor__prose .tableWrapper { overflow: auto; margin: 1rem 0; }
+.sol-editor__prose .tableWrapper { overflow: auto; margin: 1.15rem 0; }
 .sol-editor__prose table { border-collapse: collapse; width: 100%; min-width: max-content; table-layout: fixed; }
 .sol-editor__prose :is(th, td) {
   position: relative;
   min-width: 5em;
-  padding: 0.42em 0.72em;
+  padding: 0.5em 0.76em;
   border: 1px solid var(--editor-line);
   text-align: start;
   vertical-align: top;
 }
 
-.sol-editor__prose th { background: var(--editor-soft); font-weight: 650; }
+.sol-editor__prose th { background: color-mix(in srgb, var(--editor-line) 38%, var(--editor-panel)); font-weight: 650; }
 .sol-editor__prose :is(th, td) > p { margin: 0; }
 .sol-editor__prose .selectedCell::after {
   position: absolute;
@@ -373,13 +368,14 @@
 .sol-editor__table-tools {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 7px;
-  margin: -0.9rem 0 1.2rem;
+  gap: 2px 4px;
+  padding: 5px 1px 0;
+  border-top: 1px solid var(--editor-line);
 }
 
 .sol-editor__table-tools button {
-  border: 1px solid var(--editor-line);
-  background: var(--editor-paper);
+  border: 0;
+  background: transparent;
   color: var(--editor-muted);
   cursor: pointer;
   border-radius: 4px;
@@ -394,10 +390,24 @@
   z-index: 12;
   border: 1px solid var(--editor-line);
   border-radius: 10px;
-  background: var(--editor-paper);
-  box-shadow: 0 13px 30px rgb(28 31 22 / 0.14), 0 2px 8px rgb(28 31 22 / 0.06);
+  background: var(--editor-panel);
+  box-shadow: var(--shadow);
   color: var(--editor-ink);
 }
+
+.sol-editor__format-panel {
+  width: min(214px, 100%);
+  padding: 5px;
+  max-height: var(--editor-menu-space, 290px);
+  overscroll-behavior: contain;
+  overflow: auto;
+}
+
+.sol-editor__format-panel.is-expanded { width: min(300px, 100%); }
+.sol-editor__format-row { display: flex; flex-wrap: wrap; align-items: center; gap: 1px; }
+.sol-editor__format-panel:not(.is-expanded) .sol-editor__tool { flex: 1; }
+.sol-editor__format-row + :is(.sol-editor__format-row, .sol-editor__table-tools) { margin-top: 4px; }
+.sol-editor__format-row + .sol-editor__format-row { padding-top: 4px; border-top: 1px solid var(--editor-line); }
 
 .sol-editor__block-menu { width: min(255px, 100%); padding: 7px; }
 .sol-editor__block-actions { width: min(190px, 100%); padding: 7px; }
@@ -554,20 +564,13 @@
 .sol-editor__note-matches button svg { flex: 0 0 auto; color: var(--editor-accent); }
 
 @media (max-width: 700px), (hover: none) and (pointer: coarse) {
-  .sol-editor__toolbar {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
-    gap: 2px 0;
-    margin: 1rem 0 1.15rem;
-    padding-block: 4px;
-  }
-
-  .sol-editor__toolbar-group { display: contents; }
+  .sol-editor__toolbar { margin-block: 0 0.7rem; }
   .sol-editor__tool { min-height: 44px; min-width: 44px; padding: 5px; }
   .sol-editor__tool > svg:first-child { width: 18px; height: 18px; }
-  .sol-editor__block-label, .sol-editor__block-arrow { display: none; }
+  .sol-editor__block-arrow { display: none; }
+  .sol-editor__format-panel { width: min(282px, 100%); }
 
-  .sol-editor__prose { line-height: 1.65; }
+  .sol-editor__prose { font-size: 1rem; line-height: 1.65; }
   .sol-editor__prose :is(.tableWrapper, pre) {
     max-inline-size: 100%;
     overscroll-behavior-inline: contain;
@@ -597,7 +600,6 @@
   .sol-editor__attachment figcaption { align-items: center; padding-block: 0.25rem; }
   .sol-editor__attachment figcaption a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 4px; }
 
-  .sol-editor__table-tools { margin-top: -0.55rem; }
   .sol-editor__table-tools button,
   .sol-editor__block-option,
   .sol-editor__block-actions .sol-editor__block-option,

@@ -54,10 +54,10 @@ export function readRoute() {
   }
 }
 
-export function writeRoute(kind, id, replace = false) {
+export function writeRoute(kind, id, replace = false, state = null) {
   const hash = '#' + kind + '/' + encodeURIComponent(id);
   if (location.hash === hash) return;
-  history[replace ? 'replaceState' : 'pushState'](null, '', hash);
+  history[replace ? 'replaceState' : 'pushState'](state, '', hash);
 }
 
 export function useAutosave(getNote, updateNote) {
