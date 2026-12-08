@@ -1,0 +1,17 @@
+node_modules/
+dist/
+data/
+.env
+*.sqlite
+*.sqlite-*
+test-results/
+playwright-report/
+
+# Local configuration, archives, and exported workspace backups
+.env.*
+!.env.example
+*.zip
+*.db
+*.db-*
+*.bak
+solace-backup*.json

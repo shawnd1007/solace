@@ -1,0 +1,15 @@
+node_modules
+dist
+data
+.env
+.git
+*.zip
+*.sqlite*
+test-results
+playwright-report
+
+.env.*
+!.env.example
+*.db*
+*.bak
+solace-backup*.json

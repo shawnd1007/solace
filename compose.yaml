@@ -1,0 +1,26 @@
+name: solace
+services:
+  notes:
+    build: .
+    init: true
+    restart: unless-stopped
+    environment:
+      NOTES_PASSWORD: "${NOTES_PASSWORD:-}"
+      APP_ORIGIN: "${APP_ORIGIN:-}"
+      SEED_EXAMPLES: "${SEED_EXAMPLES:-1}"
+    ports:
+      - "127.0.0.1:${SOLACE_PORT:-8787}:8787"
+    volumes:
+      - notes-data:/app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  notes-data:

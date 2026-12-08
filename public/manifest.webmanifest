@@ -1,0 +1,31 @@
+{
+  "id": "/",
+  "name": "Solace",
+  "short_name": "Solace",
+  "description": "A personal workspace for notes, folders, and links.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#121824",
+  "theme_color": "#0e1118",
+  "icons": [
+    {
+      "src": "/solace-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/solace-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/solace-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+name: Solace CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: solace-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Test, build, and verify Docker and browser workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: solace-ci
+      SOLACE_PORT: '18787'
+      SOLACE_TEST_URL: http://127.0.0.1:18787
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Run automated tests
+        run: npm test
+
+      - name: Build the frontend
+        run: npm run build
+
+      - name: Validate and start Compose
+        run: |
+          docker compose config --quiet
+          docker compose up --build --wait --wait-timeout 120
+          curl --fail --silent --show-error --max-time 10 "$SOLACE_TEST_URL/api/health"
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Smoke-test the container in Chromium
+        run: npm run test:e2e
+
+      - name: Verify persistence after replacing the container
+        run: |
+          docker compose up --force-recreate --wait --wait-timeout 120
+          node e2e/verify-persistence.mjs
+
+      - name: Show container logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Save browser diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-diagnostics
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Remove CI containers and test data
+        if: always()
+        run: docker compose down --volumes --remove-orphans

@@ -1,0 +1,4 @@
+services:
+  notes:
+    ports:
+      - "${SOLACE_LOCAL_ADDRESS:?Set the Solace home Wi-Fi address}:${SOLACE_PORT:-8787}:8787"
