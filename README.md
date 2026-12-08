@@ -80,7 +80,7 @@ Import Markdown, Craft exports, or a Solace backup. Export individual notes as M
 Solace uses React and Vite for the interface and Tiptap for the editor. One Node.js process serves the frontend and API, backed by SQLite. Docker and CI use Node.js 24.
 
 ```sh
-npm install
+npm ci
 npm run build
 npm start
 ```
